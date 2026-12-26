@@ -1,8 +1,8 @@
+import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-
-import { API_URL } from "../constants/api";
+import { API_URL } from "../../constants/api";
 
 // Aliso Viejo, until US-11 adds the phone's real location
 const HOME = { lat: 33.57, lon: -117.73 };
@@ -24,6 +24,7 @@ type HazardEvent = {
   time: number;
   distance_km: number;
   url: string;
+  depth_km: number;
 };
 
 function timeAgo(ms: number) {
@@ -78,14 +79,29 @@ export default function HomeScreen() {
           keyExtractor={(e) => e.id}
           ListEmptyComponent={<Text style={styles.message}>No recent events.</Text>}
           renderItem={({ item }) => (
-            <View style={styles.row}>
+            <Pressable
+  style={styles.row}
+  onPress={() =>
+    router.push({
+      pathname: "/event",
+      params: {
+        magnitude: String(item.magnitude),
+        place: item.place,
+        time: String(item.time),
+        distance_km: String(item.distance_km),
+        depth_km: String(item.depth_km),
+        url: item.url,
+      },
+    })
+  }
+>
               <Text style={styles.rowTitle}>
                 M{item.magnitude?.toFixed(1)} · {item.place}
               </Text>
               <Text style={styles.rowDetail}>
                 {timeAgo(item.time)} · {item.distance_km} km away
               </Text>
-            </View>
+            </Pressable>
           )}
         />
       )}
