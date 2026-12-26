@@ -1,98 +1,111 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useEffect, useState } from "react";
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { API_URL } from "../constants/api";
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
+// Aliso Viejo, until US-11 adds the phone's real location
+const HOME = { lat: 33.57, lon: -117.73 };
+
+const HAZARDS = [
+  { key: "all", label: "All" },
+  { key: "earthquake", label: "Earthquake" },
+  { key: "storm", label: "Storm" },
+  { key: "tsunami", label: "Tsunami" },
+  { key: "flood", label: "Flood" },
+  { key: "fire", label: "Fire" },
+];
+
+type HazardEvent = {
+  id: string;
+  type: string;
+  magnitude: number | null;
+  place: string;
+  time: number;
+  distance_km: number;
+  url: string;
+};
+
+function timeAgo(ms: number) {
+  const minutes = Math.round((Date.now() - ms) / 60000);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} d ago`;
 }
 
 export default function HomeScreen() {
+  const [selected, setSelected] = useState("all");
+  const [events, setEvents] = useState<HazardEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+    const url = `${API_URL}/events?lat=${HOME.lat}&lon=${HOME.lon}&type=${selected}`;
+    fetch(url)
+      .then((res) => res.json())
+      .then((data) => setEvents(data.events))
+      .catch(() => setError("Couldn't load events. Is the backend running?"))
+      .finally(() => setLoading(false));
+  }, [selected]);
+
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+    <SafeAreaView style={styles.screen}>
+      <Text style={styles.title}>Home</Text>
+      <Text style={styles.subtitle}>Aliso Viejo, CA</Text>
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.buttonRow} contentContainerStyle={styles.buttonRowContent}>
+        {HAZARDS.map((h) => (
+          <Pressable
+            key={h.key}
+            onPress={() => setSelected(h.key)}
+            style={[styles.button, selected === h.key && styles.buttonSelected]}
+          >
+            <Text style={[styles.buttonText, selected === h.key && styles.buttonTextSelected]}>{h.label}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+      {loading ? (
+        <ActivityIndicator style={styles.spinner} />
+      ) : error ? (
+        <Text style={styles.message}>{error}</Text>
+      ) : (
+        <FlatList
+          data={events}
+          keyExtractor={(e) => e.id}
+          ListEmptyComponent={<Text style={styles.message}>No recent events.</Text>}
+          renderItem={({ item }) => (
+            <View style={styles.row}>
+              <Text style={styles.rowTitle}>
+                M{item.magnitude?.toFixed(1)} · {item.place}
+              </Text>
+              <Text style={styles.rowDetail}>
+                {timeAgo(item.time)} · {item.distance_km} km away
+              </Text>
+            </View>
+          )}
+        />
+      )}
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
-  },
+  screen: { flex: 1, backgroundColor: "#fff", paddingHorizontal: 16 },
+  title: { fontSize: 34, fontWeight: "700", marginTop: 8 },
+  subtitle: { fontSize: 15, color: "#8E8E93", marginBottom: 12 },
+    buttonRow: { flexGrow: 0, flexShrink: 0, marginBottom: 12 },
+  buttonRowContent: { gap: 8 },
+  button: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 16, backgroundColor: "#F2F2F7" },
+  buttonSelected: { backgroundColor: "#007AFF" },
+  buttonText: { fontSize: 15, color: "#000" },
+  buttonTextSelected: { color: "#fff", fontWeight: "600" },
+  spinner: { marginTop: 24 },
+  message: { marginTop: 24, textAlign: "center", color: "#8E8E93" },
+  row: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#C6C6C8" },
+  rowTitle: { fontSize: 17 },
+  rowDetail: { fontSize: 14, color: "#8E8E93", marginTop: 2 },
 });
