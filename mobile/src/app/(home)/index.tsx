@@ -25,6 +25,9 @@ type HazardEvent = {
   distance_km: number;
   url: string;
   depth_km: number;
+  severity?: string;
+  area?: string;
+  ends?: number | null;
 };
 
 function timeAgo(ms: number) {
@@ -35,11 +38,16 @@ function timeAgo(ms: number) {
   return `${Math.round(hours / 24)} d ago`;
 }
 
+function formatTime(ms: number) {
+  return new Date(ms).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+}
+
 export default function HomeScreen() {
   const [selected, setSelected] = useState("all");
   const [events, setEvents] = useState<HazardEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
 
   useEffect(() => {
     setLoading(true);
@@ -47,10 +55,18 @@ export default function HomeScreen() {
     const url = `${API_URL}/events?lat=${HOME.lat}&lon=${HOME.lon}&type=${selected}`;
     fetch(url)
       .then((res) => res.json())
-      .then((data) => setEvents(data.events))
+      .then((data) => {
+        setEvents(data.events);
+        setCheckedAt(data.checked_at);
+      })
       .catch(() => setError("Couldn't load events. Is the backend running?"))
       .finally(() => setLoading(false));
   }, [selected]);
+
+  const isAlertButton = ["storm", "tsunami", "flood", "fire"].includes(selected);
+  const emptyText = isAlertButton
+    ? `No active alerts for your area.\nLast checked ${checkedAt ? formatTime(checkedAt) : ""}`
+    : "No recent events.";
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -77,32 +93,58 @@ export default function HomeScreen() {
         <FlatList
           data={events}
           keyExtractor={(e) => e.id}
-          ListEmptyComponent={<Text style={styles.message}>No recent events.</Text>}
-          renderItem={({ item }) => (
-            <Pressable
-  style={styles.row}
-  onPress={() =>
-    router.push({
-      pathname: "/event",
-      params: {
-        magnitude: String(item.magnitude),
-        place: item.place,
-        time: String(item.time),
-        distance_km: String(item.distance_km),
-        depth_km: String(item.depth_km),
-        url: item.url,
-      },
-    })
-  }
->
-              <Text style={styles.rowTitle}>
-                M{item.magnitude?.toFixed(1)} · {item.place}
-              </Text>
-              <Text style={styles.rowDetail}>
-                {timeAgo(item.time)} · {item.distance_km} km away
-              </Text>
-            </Pressable>
-          )}
+          ListEmptyComponent={<Text style={styles.message}>{emptyText}</Text>}
+          renderItem={({ item }) =>
+            item.type === "earthquake" ? (
+              <Pressable
+                style={styles.row}
+                onPress={() =>
+                  router.push({
+                    pathname: "/event",
+                    params: {
+                      magnitude: String(item.magnitude),
+                      place: item.place,
+                      time: String(item.time),
+                      distance_km: String(item.distance_km),
+                      depth_km: String(item.depth_km),
+                      url: item.url,
+                    },
+                  })
+                }
+              >
+                <Text style={styles.rowTitle}>
+                  M{item.magnitude?.toFixed(1)} · {item.place}
+                </Text>
+                <Text style={styles.rowDetail}>
+                  {timeAgo(item.time)} · {item.distance_km} km away
+                </Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                style={styles.row}
+                onPress={() =>
+                  router.push({
+                    pathname: "/alert",
+                    params: {
+                      place: item.place,
+                      severity: item.severity ?? "",
+                      area: item.area ?? "",
+                      time: String(item.time),
+                      ends: item.ends ? String(item.ends) : "",
+                      url: item.url,
+                    },
+                  })
+                }
+              >
+                <Text style={styles.rowTitle}>
+                  {item.place} · {item.severity}
+                </Text>
+                <Text style={styles.rowDetail} numberOfLines={2}>
+                  Until {item.ends ? formatTime(item.ends) : "further notice"} · {item.area}
+                </Text>
+              </Pressable>
+            )
+          }
         />
       )}
     </SafeAreaView>
@@ -113,7 +155,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#fff", paddingHorizontal: 16 },
   title: { fontSize: 34, fontWeight: "700", marginTop: 8 },
   subtitle: { fontSize: 15, color: "#8E8E93", marginBottom: 12 },
-    buttonRow: { flexGrow: 0, flexShrink: 0, marginBottom: 12 },
+  buttonRow: { flexGrow: 0, flexShrink: 0, marginBottom: 12 },
   buttonRowContent: { gap: 8 },
   button: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 16, backgroundColor: "#F2F2F7" },
   buttonSelected: { backgroundColor: "#007AFF" },
