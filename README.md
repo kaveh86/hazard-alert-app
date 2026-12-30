@@ -2,6 +2,10 @@
 
 A simple mobile app for California that shows hazard alerts (earthquakes, wildfires, floods, storms and tsunamis) in one place, and checks whether a home address is in a danger zone.
 
+## Screenshots
+
+<img width="250" alt="home" src="https://github.com/user-attachments/assets/6962697f-d90c-46de-8df7-def18c5694cf" /> <img width="250" alt="alert" src="https://github.com/user-attachments/assets/76d4780b-5900-4713-8ccf-c07fb14282a7" />
+
 ## Project structure
 
 - `mobile/` – the phone app (React Native with Expo)
