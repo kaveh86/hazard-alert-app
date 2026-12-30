@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { API_URL } from "../../constants/api";
 
@@ -120,14 +120,29 @@ export default function HomeScreen() {
                 </Text>
               </Pressable>
             ) : (
-              <View style={styles.row}>
+              <Pressable
+                style={styles.row}
+                onPress={() =>
+                  router.push({
+                    pathname: "/alert",
+                    params: {
+                      place: item.place,
+                      severity: item.severity ?? "",
+                      area: item.area ?? "",
+                      time: String(item.time),
+                      ends: item.ends ? String(item.ends) : "",
+                      url: item.url,
+                    },
+                  })
+                }
+              >
                 <Text style={styles.rowTitle}>
                   {item.place} · {item.severity}
                 </Text>
                 <Text style={styles.rowDetail} numberOfLines={2}>
                   Until {item.ends ? formatTime(item.ends) : "further notice"} · {item.area}
                 </Text>
-              </View>
+              </Pressable>
             )
           }
         />
