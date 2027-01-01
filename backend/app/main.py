@@ -1,9 +1,10 @@
 import time
 from typing import Literal
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 
 from app.sources.nws import fetch_alerts
 from app.sources.usgs import distance_km, fetch_earthquakes, fetch_past_earthquakes
+from app.sources.fema import box_too_big, fetch_flood_zones, parse_bbox
 
 app = FastAPI(title="Hazard Alert API")
 
@@ -44,3 +45,14 @@ def get_events(
 
     events.sort(key=lambda e: e["time"], reverse=True)
     return {"count": len(events), "checked_at": int(time.time() * 1000), "events": events}
+
+@app.get("/layers/flood")
+def get_flood_layer(bbox: str):
+    """FEMA high-risk flood zones in the visible map area."""
+    try:
+        box = parse_bbox(bbox)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="bbox must be minLon,minLat,maxLon,maxLat")
+    if box_too_big(box):
+        return {"zoom_in": True, "zones": []}
+    return {"zoom_in": False, "zones": fetch_flood_zones(box)}
