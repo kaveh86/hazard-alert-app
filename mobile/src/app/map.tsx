@@ -3,7 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import MapView, { Marker, Region } from "react-native-maps";
+import MapView, { Marker, Polygon, Region } from "react-native-maps";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { API_URL } from "../constants/api";
 import { HAZARD_COLORS, HAZARD_ICONS } from "../constants/hazards";
@@ -19,12 +19,13 @@ const CALIFORNIA: Region = {
 // Used for alerts when location is off (same as Home).
 const HOME = { lat: 33.57, lon: -117.73 };
 
-// Map layers: both on by default (US-3). Saved on the phone under this key.
+// Map layers: all on by default (US-3). Saved on the phone under this key.
 const LAYERS = [
   { key: "earthquakes", label: "Earthquakes" },
   { key: "warnings", label: "Warnings" },
+  { key: "flood", label: "Flood" },
 ];
-const DEFAULT_LAYERS: Record<string, boolean> = { earthquakes: true, warnings: true };
+const DEFAULT_LAYERS: Record<string, boolean> = { earthquakes: true, warnings: true, flood: true };
 const LAYERS_KEY = "mapLayers";
 
 // Time range for earthquakes. Alerts are always active ones only (US-3).
@@ -45,6 +46,12 @@ type MapEvent = {
   lon: number;
 };
 
+type FloodZone = {
+  id: string;
+  zone: string | null;
+  points: Point[];
+};
+
 // Which layer an event belongs to.
 function layerOf(e: MapEvent) {
   return e.type === "earthquake" ? "earthquakes" : "warnings";
@@ -56,14 +63,30 @@ function badgeSize(e: MapEvent) {
   return Math.max(22, Math.min(40, e.magnitude * 8));
 }
 
+// The visible area as "minLon,minLat,maxLon,maxLat" for the backend.
+function toBbox(r: Region) {
+  return [
+    r.longitude - r.longitudeDelta / 2,
+    r.latitude - r.latitudeDelta / 2,
+    r.longitude + r.longitudeDelta / 2,
+    r.latitude + r.latitudeDelta / 2,
+  ]
+    .map((v) => v.toFixed(4))
+    .join(",");
+}
+
 export default function MapScreen() {
   const mapRef = useRef<MapView>(null);
+  const regionRef = useRef<Region | null>(null);
+  const floodRequest = useRef(0);
   const insets = useSafeAreaInsets();
   const [events, setEvents] = useState<MapEvent[]>([]);
   const [layers, setLayers] = useState(DEFAULT_LAYERS);
   const [point, setPoint] = useState<Point | null>(null);
   const [period, setPeriod] = useState<Period>("now");
   const [loading, setLoading] = useState(false);
+  const [floodZones, setFloodZones] = useState<FloodZone[]>([]);
+  const [floodZoomIn, setFloodZoomIn] = useState(false);
 
   // Load the last layer choices, if any were saved.
   useEffect(() => {
@@ -82,7 +105,7 @@ export default function MapScreen() {
           const pos = await Location.getCurrentPositionAsync({});
           p = { lat: pos.coords.latitude, lon: pos.coords.longitude };
           mapRef.current?.animateToRegion(
-            { latitude: p.lat, longitude: p.lon, latitudeDelta: 0.5, longitudeDelta: 0.5 },
+            { latitude: p.lat, longitude: p.lon, latitudeDelta: 0.12, longitudeDelta: 0.12 },
             800
           );
         } catch {
@@ -120,10 +143,30 @@ export default function MapScreen() {
     };
   }, [point, period]);
 
+  // Flood zones for the visible area. Only the newest answer is used.
+  async function loadFlood(r: Region) {
+    const request = ++floodRequest.current;
+    try {
+      const res = await fetch(`${API_URL}/layers/flood?bbox=${toBbox(r)}`);
+      const data = await res.json();
+      if (request !== floodRequest.current) return;
+      setFloodZones(data.zones);
+      setFloodZoomIn(data.zoom_in);
+    } catch {
+      // FEMA or backend not reachable: keep what we have
+    }
+  }
+
+  function onRegionChangeComplete(r: Region) {
+    regionRef.current = r;
+    if (layers.flood) loadFlood(r);
+  }
+
   function toggle(key: string) {
     const next = { ...layers, [key]: !layers[key] };
     setLayers(next);
     AsyncStorage.setItem(LAYERS_KEY, JSON.stringify(next));
+    if (key === "flood" && next.flood && regionRef.current) loadFlood(regionRef.current);
   }
 
   const visible = events.filter((e) => layers[layerOf(e)]);
@@ -135,7 +178,19 @@ export default function MapScreen() {
         style={StyleSheet.absoluteFill}
         initialRegion={CALIFORNIA}
         showsUserLocation
+        onRegionChangeComplete={onRegionChangeComplete}
       >
+        {layers.flood &&
+          floodZones.map((z) => (
+            <Polygon
+              key={z.id}
+              coordinates={z.points.map((p) => ({ latitude: p.lat, longitude: p.lon }))}
+              fillColor="rgba(0, 122, 255, 0.18)"
+              strokeColor="rgba(0, 122, 255, 0.6)"
+              strokeWidth={1}
+            />
+          ))}
+
         {visible.map((e) => {
           const size = badgeSize(e);
           const color = HAZARD_COLORS[e.type] ?? "#8E8E93";
@@ -193,6 +248,12 @@ export default function MapScreen() {
         </View>
         {loading && <ActivityIndicator style={styles.spinner} />}
       </View>
+
+      {layers.flood && floodZoomIn && (
+        <View style={[styles.hint, { top: insets.top + 100 }]}>
+          <Text style={styles.hintText}>Zoom in to see flood zones</Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -241,4 +302,13 @@ const styles = StyleSheet.create({
   segmentText: { fontSize: 14, color: "#3C3C43" },
   segmentTextOn: { fontWeight: "600", color: "black" },
   spinner: { marginLeft: 10 },
+  hint: {
+    position: "absolute",
+    left: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
+  },
+  hintText: { color: "white", fontSize: 13 },
 });
