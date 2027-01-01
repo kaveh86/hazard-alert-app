@@ -1,5 +1,7 @@
 # Hazard Alert App
 
+![CI](https://github.com/kaveh86/hazard-alert-app/actions/workflows/ci.yml/badge.svg)
+
 A simple mobile app for California that shows hazard alerts (earthquakes, wildfires, floods, storms and tsunamis) in one place, and checks whether a home address is in a danger zone.
 
 ## Screenshots
