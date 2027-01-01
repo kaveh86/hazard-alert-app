@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import MapView, { Marker, Region } from "react-native-maps";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { API_URL } from "../constants/api";
@@ -26,6 +26,15 @@ const LAYERS = [
 ];
 const DEFAULT_LAYERS: Record<string, boolean> = { earthquakes: true, warnings: true };
 const LAYERS_KEY = "mapLayers";
+
+// Time range for earthquakes. Alerts are always active ones only (US-3).
+type Period = "now" | "5y";
+const PERIODS: { key: Period; label: string }[] = [
+  { key: "now", label: "Now" },
+  { key: "5y", label: "Last 5 years" },
+];
+
+type Point = { lat: number; lon: number };
 
 type MapEvent = {
   id: string;
@@ -52,6 +61,9 @@ export default function MapScreen() {
   const insets = useSafeAreaInsets();
   const [events, setEvents] = useState<MapEvent[]>([]);
   const [layers, setLayers] = useState(DEFAULT_LAYERS);
+  const [point, setPoint] = useState<Point | null>(null);
+  const [period, setPeriod] = useState<Period>("now");
+  const [loading, setLoading] = useState(false);
 
   // Load the last layer choices, if any were saved.
   useEffect(() => {
@@ -60,35 +72,53 @@ export default function MapScreen() {
     });
   }, []);
 
-  // Find the user, center the map, then load events.
+  // Find the user once and center the map.
   useEffect(() => {
-    async function load() {
-      let point = HOME;
-
+    async function locate() {
+      let p = HOME;
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status === "granted") {
         try {
           const pos = await Location.getCurrentPositionAsync({});
-          point = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+          p = { lat: pos.coords.latitude, lon: pos.coords.longitude };
           mapRef.current?.animateToRegion(
-            { latitude: point.lat, longitude: point.lon, latitudeDelta: 0.5, longitudeDelta: 0.5 },
+            { latitude: p.lat, longitude: p.lon, latitudeDelta: 0.5, longitudeDelta: 0.5 },
             800
           );
         } catch {
           // no position: keep California and use HOME
         }
       }
+      setPoint(p);
+    }
+    locate();
+  }, []);
 
+  // Load events when we know the point, and again when the period changes.
+  useEffect(() => {
+    if (!point) return;
+    let cancelled = false;
+
+    async function loadEvents() {
+      setLoading(true);
       try {
-        const res = await fetch(`${API_URL}/events?lat=${point.lat}&lon=${point.lon}&type=all`);
+        const res = await fetch(
+          `${API_URL}/events?lat=${point!.lat}&lon=${point!.lon}&type=all&period=${period}`
+        );
         const data = await res.json();
-        setEvents(data.events);
+        if (!cancelled) setEvents(data.events);
       } catch {
         // backend not running: the map still works, just with no points
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     }
-    load();
-  }, []);
+    loadEvents();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [point, period]);
 
   function toggle(key: string) {
     const next = { ...layers, [key]: !layers[key] };
@@ -145,6 +175,24 @@ export default function MapScreen() {
           );
         })}
       </View>
+
+      <View style={[styles.periodRow, { top: insets.top + 56 }]}>
+        <View style={styles.segment}>
+          {PERIODS.map((p) => {
+            const on = period === p.key;
+            return (
+              <Pressable
+                key={p.key}
+                onPress={() => setPeriod(p.key)}
+                style={[styles.segmentItem, on && styles.segmentItemOn]}
+              >
+                <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{p.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {loading && <ActivityIndicator style={styles.spinner} />}
+      </View>
     </View>
   );
 }
@@ -175,4 +223,22 @@ const styles = StyleSheet.create({
   pillOn: { backgroundColor: "#007AFF" },
   pillText: { fontSize: 15, color: "#3C3C43" },
   pillTextOn: { color: "white", fontWeight: "600" },
+  periodRow: { position: "absolute", left: 16, flexDirection: "row", alignItems: "center" },
+  segment: {
+    flexDirection: "row",
+    backgroundColor: "#E5E5EA",
+    borderRadius: 9,
+    padding: 2,
+  },
+  segmentItem: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 7 },
+  segmentItemOn: {
+    backgroundColor: "white",
+    shadowColor: "black",
+    shadowOpacity: 0.12,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+  },
+  segmentText: { fontSize: 14, color: "#3C3C43" },
+  segmentTextOn: { fontWeight: "600", color: "black" },
+  spinner: { marginLeft: 10 },
 });
