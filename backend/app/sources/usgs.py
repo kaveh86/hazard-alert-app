@@ -1,9 +1,11 @@
 """Reads recent earthquakes from the USGS GeoJSON feed."""
 import math
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
 USGS_URL = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_week.geojson"
+USGS_SEARCH_URL = "https://earthquake.usgs.gov/fdsnws/event/1/query"
 
 # A box around California: min lon, min lat, max lon, max lat
 CA_BOX = (-124.5, 32.5, -114.0, 42.1)
@@ -53,3 +55,22 @@ def fetch_earthquakes():
         if in_california(quake["lat"], quake["lon"]):
             quakes.append(quake)
     return quakes
+
+def fetch_past_earthquakes(years=5, min_magnitude=4.0):
+    """Searches USGS for stronger California quakes over the past few years."""
+    start = datetime.now(timezone.utc) - timedelta(days=365 * years)
+    min_lon, min_lat, max_lon, max_lat = CA_BOX
+    params = {
+        "format": "geojson",
+        "starttime": start.strftime("%Y-%m-%d"),
+        "minmagnitude": min_magnitude,
+        "minlatitude": min_lat,
+        "maxlatitude": max_lat,
+        "minlongitude": min_lon,
+        "maxlongitude": max_lon,
+        "orderby": "time",
+    }
+    response = httpx.get(USGS_SEARCH_URL, params=params, timeout=20)
+    response.raise_for_status()
+    data = response.json()
+    return [parse_feature(f) for f in data["features"]]

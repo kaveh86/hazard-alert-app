@@ -1,9 +1,9 @@
 import time
-
+from typing import Literal
 from fastapi import FastAPI
 
 from app.sources.nws import fetch_alerts
-from app.sources.usgs import distance_km, fetch_earthquakes
+from app.sources.usgs import distance_km, fetch_earthquakes, fetch_past_earthquakes
 
 app = FastAPI(title="Hazard Alert API")
 
@@ -16,11 +16,20 @@ def health():
 
 
 @app.get("/events")
-def get_events(lat: float, lon: float, type: str = "all", radius_km: float | None = None):
-    """Recent events and active alerts near a point, newest first."""
+def get_events(
+    lat: float,
+    lon: float,
+    type: str = "all",
+    radius_km: float | None = None,
+    period: Literal["now", "5y"] = "now",
+):
+    """Events and active alerts near a point, newest first."""
     events = []
     if type in ("all", "earthquake"):
-        events.extend(fetch_earthquakes())
+        if period == "5y":
+            events.extend(fetch_past_earthquakes())
+        else:
+            events.extend(fetch_earthquakes())
     if type == "all" or type in ALERT_TYPES:
         alerts = fetch_alerts(lat, lon)
         if type != "all":
